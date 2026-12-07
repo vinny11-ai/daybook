@@ -25,6 +25,7 @@ for(let i=0;i<=dateNow.getMonth();i++){
 }
 sample.subscriptions = [{id:'sample-adobe',name:'Adobe Creative Cloud',date:iso(dateNow.getFullYear(),dateNow.getMonth()+1,21),cents:6499,cycle:'monthly',type:'business'},{id:'sample-stream',name:'Streaming plan',date:iso(dateNow.getFullYear(),dateNow.getMonth()+2>12?1:dateNow.getMonth()+2,5),cents:1599,cycle:'monthly',type:'personal'}];
 let wheelCategory = '';
+const demoOnly = new URLSearchParams(location.search).get('demo')==='1';
 let emailSignIn = false;
 let signInMethod = 'code';
 let data = sample, user = null, demo = true, page = 0, period = 'ytd', search = '', version = 0, busy = false;
@@ -37,10 +38,10 @@ function flash(message){
  }
 }
 function renderRoute(){
- const dashboard=location.hash==='#dashboard';
+ const dashboard=demoOnly||location.hash==='#dashboard';
  $('landing').hidden=dashboard;
  $('workspace').hidden=!dashboard;
- document.title=dashboard?'Dashboard | Daybook':'Daybook | Personal and Business Finance';
+ document.title=demoOnly?'Demo | Daybook':dashboard?'Dashboard | Daybook':'Daybook | Personal and Business Finance';
 }
 window.addEventListener('hashchange',renderRoute);
 function heading(title,copy,extra=''){return '<div class="intro"><div><h1>'+title+'</h1><p>'+copy+'</p></div>'+extra+'</div>';}
@@ -145,9 +146,9 @@ function render(){
  $('mark').innerHTML=icon('logo');
  $('site-mark').innerHTML=icon('logo');
  document.querySelectorAll('[data-feature-icon]').forEach(el=>{el.innerHTML=icon(el.dataset.featureIcon);});
- const demoLink='<a class="btn" href="#dashboard">'+(user?'Open dashboard':'Explore the demo')+'</a>';
+ const demoLink='<a class="btn" href="?demo=1">Explore the demo</a>';
  $('site-actions').innerHTML=user?'<a class="btn primary" href="#dashboard">Open dashboard</a>':emailSignIn?button('Sign in','auth')+button('Create account',signInMethod==='password'?'signup':'auth','primary'):demoLink;
- $('site-cta').innerHTML=user?'<a class="btn primary" href="#dashboard">Open dashboard</a>':emailSignIn?button('Create account',signInMethod==='password'?'signup':'auth','primary')+demoLink:'<a class="btn primary" href="#dashboard">Explore the demo</a>';
+ $('site-cta').innerHTML=user?'<a class="btn primary" href="#dashboard">Open dashboard</a>':emailSignIn?button('Create account',signInMethod==='password'?'signup':'auth','primary')+demoLink:'<a class="btn primary" href="?demo=1">Explore the demo</a>';
  renderRoute();
  $('nav').innerHTML=pages.map(([label,glyph],i)=>'<button class="nav '+(page===i?'active':'')+'" data-action="nav" data-id="'+i+'" '+(page===i?'aria-current="page"':'')+'>'+icon(glyph)+label+'</button>').join('');
  const account=user?'<span>'+escapeHTML(user.email||'Signed in')+'</span>':'<span>Sample workspace</span><p class="muted">Changes last until refresh.</p>';
@@ -371,5 +372,7 @@ document.addEventListener('click',event=>{
 document.addEventListener('change',e=>{if(e.target.id==='period'){period=e.target.value;wheelCategory='';render();$('period')?.focus();}});
 document.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;const rows=recent(page===3?scope().filter(r=>r.type==='business'):data.entries).filter(r=>[r.name,r.category,titleFor(r)].some(v=>v.toLowerCase().includes(search.toLowerCase())));$('ledger-table').innerHTML=table(rows,true);}});
 render();
-load().catch(error=>flash(error.message));
-request('/api/auth/status').then(response=>response.ok?response.json():null).then(status=>{if(status?.enabled){emailSignIn=true;signInMethod=status.method||'code';render();}}).catch(()=>{});
+if(!demoOnly){
+ load().catch(error=>flash(error.message));
+ request('/api/auth/status').then(response=>response.ok?response.json():null).then(status=>{if(status?.enabled){emailSignIn=true;signInMethod=status.method||'code';render();}}).catch(()=>{});
+}
