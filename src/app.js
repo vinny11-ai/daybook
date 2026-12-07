@@ -30,7 +30,19 @@ let signInMethod = 'code';
 let data = sample, user = null, demo = true, page = 0, period = 'ytd', search = '', version = 0, busy = false;
 const dialog = $('dialog');
 const button = (label,action,style='',glyph='') => '<button type="button" class="btn '+style+'" data-action="'+action+'">'+(glyph?icon(glyph):'')+label+'</button>';
-function flash(message){$('notice').textContent=message;$('notice').hidden=!message;}
+function flash(message){
+ for(const notice of [$('notice'),$('site-notice')]){
+  notice.textContent=message;
+  notice.hidden=!message;
+ }
+}
+function renderRoute(){
+ const dashboard=location.hash==='#dashboard';
+ $('landing').hidden=dashboard;
+ $('workspace').hidden=!dashboard;
+ document.title=dashboard?'Dashboard | Daybook':'Daybook | Personal and Business Finance';
+}
+window.addEventListener('hashchange',renderRoute);
 function heading(title,copy,extra=''){return '<div class="intro"><div><h1>'+title+'</h1><p>'+copy+'</p></div>'+extra+'</div>';}
 function scope(){
  const now=today();
@@ -131,6 +143,12 @@ function ledger(business){
 }
 function render(){
  $('mark').innerHTML=icon('logo');
+ $('site-mark').innerHTML=icon('logo');
+ document.querySelectorAll('[data-feature-icon]').forEach(el=>{el.innerHTML=icon(el.dataset.featureIcon);});
+ const demoLink='<a class="btn" href="#dashboard">'+(user?'Open dashboard':'Explore the demo')+'</a>';
+ $('site-actions').innerHTML=user?'<a class="btn primary" href="#dashboard">Open dashboard</a>':emailSignIn?button('Sign in','auth')+button('Create account',signInMethod==='password'?'signup':'auth','primary'):demoLink;
+ $('site-cta').innerHTML=user?'<a class="btn primary" href="#dashboard">Open dashboard</a>':emailSignIn?button('Create account',signInMethod==='password'?'signup':'auth','primary')+demoLink:'<a class="btn primary" href="#dashboard">Explore the demo</a>';
+ renderRoute();
  $('nav').innerHTML=pages.map(([label,glyph],i)=>'<button class="nav '+(page===i?'active':'')+'" data-action="nav" data-id="'+i+'" '+(page===i?'aria-current="page"':'')+'>'+icon(glyph)+label+'</button>').join('');
  const account=user?'<span>'+escapeHTML(user.email||'Signed in')+'</span>':'<span>Sample workspace</span><p class="muted">Changes last until refresh.</p>';
  $('account').innerHTML=account;
@@ -262,6 +280,7 @@ function signIn(){
    await authRequest('verify',{email,code:code.get('code')});
    await load();
    if(!user)throw Error('Your session could not be started.');
+   location.hash='dashboard';
    flash('Signed in.');
   },'Sign in');
   return false;
@@ -276,6 +295,7 @@ function passwordForm(signup=false){
   if(!result.signedIn){flash('Check your email for a confirmation link, then sign in.');return;}
   await load();
   if(!user)throw Error('Your session could not be started.');
+   location.hash='dashboard';
   flash('Signed in.');
  },signup?'Create account':'Sign in');
 }
