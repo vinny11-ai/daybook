@@ -26,18 +26,67 @@ async function listFiles(bucket,prefix){
  const {objects}=await bucket.list({prefix,include:['customMetadata'],limit:100});
  return objects.map(o=>({id:o.key.slice(prefix.length),name:o.customMetadata.name,size:o.size,date:o.uploaded.toISOString().slice(0,10)})).sort((a,b)=>b.date.localeCompare(a.date));
 }
+const sessionCookie='__Host-daybook';
+const cookieFlags='; Path=/; HttpOnly; Secure; SameSite=Lax';
+const authConfigured = env => /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(env.SUPABASE_URL||'')&&!!env.SUPABASE_PUBLISHABLE_KEY;
+function supabase(env,path,options={}){
+ return fetch(env.SUPABASE_URL+'/auth/v1/'+path,{...options,headers:{apikey:env.SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json',...options.headers}});
+}
+async function getUser(request,env){
+ if(!authConfigured(env))return null;
+ const token=request.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-daybook=([A-Za-z0-9._-]+)(?:;|$)/)?.[1];
+ if(!token)return null;
+ const result=await supabase(env,'user',{headers:{Authorization:'Bearer '+token}});
+ if(!result.ok){
+  if(result.status>=500)throw Error('Identity provider unavailable');
+  return null;
+ }
+ const {id,email}=await result.json();
+ return typeof id==='string'&&id?{id,email}:null;
+}
+function sessionResponse(cookie){
+ return Response.json({ok:true},{headers:{...privateHeaders,'Set-Cookie':cookie}});
+}
+async function authApi(request,env,url){
+ if(url.pathname==='/api/auth/status'&&request.method==='GET')return json({enabled:authConfigured(env)});
+ if(request.method!=='POST')return rejected(405);
+ if(request.headers.get('Origin')!==url.origin)return rejected(403);
+ if(url.pathname==='/api/auth/logout')return sessionResponse(sessionCookie+'='+cookieFlags+'; Max-Age=0');
+ if(!authConfigured(env))return rejected(503);
+ if(!request.headers.get('Content-Type')?.startsWith('application/json'))return rejected(415);
+ const text=await request.text();
+ if(text.length>1024)return rejected(413);
+ let payload;
+ try{payload=JSON.parse(text);}catch{return rejected(400);}
+ const email=typeof payload?.email==='string'?payload.email.trim().toLowerCase():'';
+ if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return rejected(400);
+ if(url.pathname==='/api/auth/start'){
+  const result=await supabase(env,'otp',{method:'POST',body:JSON.stringify({email,create_user:true})});
+  return result.ok?json({ok:true}):rejected(result.status===429?429:502);
+ }
+ if(url.pathname==='/api/auth/verify'){
+  const token=payload?.code;
+  if(typeof token!=='string'||!/^\d{6,10}$/.test(token))return rejected(400);
+  const result=await supabase(env,'verify',{method:'POST',body:JSON.stringify({email,token,type:'email'})});
+  if(!result.ok)return rejected(result.status===429?429:result.status>=500?502:400);
+  const {access_token,expires_in}=await result.json();
+  if(!/^[A-Za-z0-9._-]+$/.test(access_token||'')||!Number.isInteger(expires_in)||expires_in<=0)return rejected(502);
+  return sessionResponse(sessionCookie+'='+access_token+cookieFlags+'; Max-Age='+Math.min(expires_in,3600));
+ }
+ return rejected(404);
+}
 async function financeApi(request, env, url){
- const userId=request.headers.get('oai-authenticated-user-id');
- if(!userId)return rejected(401);
+ const user=await getUser(request,env);
+ if(!user)return rejected(401);
  if(request.method!=='GET'&&request.headers.get('Origin')!==url.origin)return rejected(403);
  const bucket=env.BUCKET;
  if(!bucket)return rejected(503);
- const prefix=await accountPrefix(userId), ledger=prefix+'ledger.json', filePrefix=prefix+'files/';
+ const prefix=await accountPrefix(user.id), ledger=prefix+'ledger.json', filePrefix=prefix+'files/';
  if(url.pathname==='/api/ledger'){
   if(request.method==='GET'){
    const [object,files]=await Promise.all([bucket.get(ledger),listFiles(bucket,filePrefix)]);
    const data=object?await object.json():emptyLedger();
-   return json({user:{email:request.headers.get('oai-authenticated-user-email')||''},version:object?.etag??0,data:{...emptyLedger(),...data,files}});
+   return json({user:{email:user.email||''},version:object?.etag??0,data:{...emptyLedger(),...data,files}});
   }
   if(request.method==='PUT'){
    if(!request.headers.get('Content-Type')?.startsWith('application/json'))return rejected(415);
@@ -79,7 +128,7 @@ async function financeApi(request, env, url){
 export default {async fetch(request,env){
  const url=new URL(request.url);
  if(url.pathname.startsWith('/api/')){
-  try{return await financeApi(request,env,url);}catch(error){console.error(error.name);return rejected(500);}
+  try{return await (url.pathname.startsWith('/api/auth/')?authApi(request,env,url):financeApi(request,env,url));}catch(error){console.error(error.name);return rejected(500);}
  }
  const asset=url.pathname==='/'?['text/html; charset=utf-8',PAGE]:url.pathname==='/app.js'?['text/javascript; charset=utf-8',APP]:null;
  if(!asset||!['GET','HEAD'].includes(request.method))return new Response('Page missing',{status:404,headers:privateHeaders});

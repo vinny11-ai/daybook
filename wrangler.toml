@@ -1,0 +1,11 @@
+name = "daybook-finance-tracker"
+main = "dist/server/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[build]
+command = "npm run build"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "daybook-finance-tracker"
