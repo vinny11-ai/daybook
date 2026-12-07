@@ -3,6 +3,11 @@
  const {url,key}=window.daybookConfig;
  const configured=/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url)&&/^sb_publishable_[\w-]+$/.test(key);
  const storageKey='daybook.session.'+url;
+ const fragment=new URLSearchParams(window.location.hash.slice(1));
+ if(fragment.has('access_token')||fragment.has('error_code')){
+  window.history.replaceState(null,'',window.location.pathname+window.location.search);
+ }
+
  const bucket='daybook-statements';
  const json=(value,status=200)=>Response.json(value,{status});
  let session;
@@ -33,14 +38,23 @@
   return refresh;
  }
  async function auth(path,body){
-  if(path==='status')return json({enabled:configured});
+  if(path==='status')return json({enabled:configured,method:'password'});
   if(!configured)return json({},503);
-  if(path==='start')return send('/auth/v1/otp',{method:'POST',body:JSON.stringify({email:body.email,create_user:true})});
-  if(path==='verify'){
-   const response=await send('/auth/v1/verify',{method:'POST',body:JSON.stringify({type:'email',email:body.email,token:body.code})});
-   if(!response.ok)return response;
-   store(await response.json());
-   return json({ok:true});
+  if(path==='login'||path==='signup'){
+   const signup=path==='signup';
+   const redirect=encodeURIComponent(new URL('./',window.location.href).href);
+   const route=signup?'/auth/v1/signup?redirect_to='+redirect:'/auth/v1/token?grant_type=password';
+   const response=await send(route,{method:'POST',body:JSON.stringify({email:body.email,password:body.password})});
+   if(!response.ok){
+    const error=await response.json().catch(()=>({}));
+    return json({code:error.error_code},response.status);
+   }
+   const result=await response.json();
+   if(result.access_token&&result.user?.id){
+    store(result);
+    return json({signedIn:true});
+   }
+   return signup?json({signedIn:false}):json({},502);
   }
   if(path==='logout'){
    const active=await getSession();

@@ -26,6 +26,7 @@ for(let i=0;i<=dateNow.getMonth();i++){
 sample.subscriptions = [{id:'sample-adobe',name:'Adobe Creative Cloud',date:iso(dateNow.getFullYear(),dateNow.getMonth()+1,21),cents:6499,cycle:'monthly',type:'business'},{id:'sample-stream',name:'Streaming plan',date:iso(dateNow.getFullYear(),dateNow.getMonth()+2>12?1:dateNow.getMonth()+2,5),cents:1599,cycle:'monthly',type:'personal'}];
 let wheelCategory = '';
 let emailSignIn = false;
+let signInMethod = 'code';
 let data = sample, user = null, demo = true, page = 0, period = 'ytd', search = '', version = 0, busy = false;
 const dialog = $('dialog');
 const button = (label,action,style='',glyph='') => '<button type="button" class="btn '+style+'" data-action="'+action+'">'+(glyph?icon(glyph):'')+label+'</button>';
@@ -243,7 +244,15 @@ async function load(){
 async function authRequest(action,body={}){
  const response=await request('/api/auth/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  if(response.status===429)throw Error('Too many attempts. Wait a minute and try again.');
- if(!response.ok)throw Error(action==='verify'&&response.status===400?'That code is invalid or expired.':'Email sign-in is temporarily unavailable.');
+ if(!response.ok){
+  const error=await response.json().catch(()=>({}));
+  if(error.code==='email_not_confirmed')throw Error('Confirm your email address before signing in.');
+  if(error.code==='email_address_not_authorized')throw Error('New accounts are limited while Daybook’s email delivery is being set up.');
+  if(action==='login'&&response.status<500)throw Error('Check your email address and password.');
+  if(action==='signup'&&error.code==='weak_password')throw Error('Choose a stronger password.');
+  throw Error(action==='verify'&&response.status===400?'That code is invalid or expired.':'Email sign-in is temporarily unavailable.');
+ }
+ return response.json();
 }
 function signIn(){
  openForm('Sign in to Daybook','<p class="muted">We’ll email you a one-time code.</p><label>Email address<input name="email" type="email" autocomplete="email" required maxlength="254"></label>',async fields=>{
@@ -258,13 +267,28 @@ function signIn(){
   return false;
  },'Send code');
 }
+function passwordForm(signup=false){
+ const title=signup?'Create your Daybook account':'Sign in to Daybook';
+ const autocomplete=signup?'new-password':'current-password';
+ const alternate=signup?button('Use an existing account','password-login'):button('Create account','signup');
+ openForm(title,'<label>Email address<input name="email" type="email" autocomplete="email" required maxlength="254"></label><label>Password<input name="password" type="password" autocomplete="'+autocomplete+'" required maxlength="128" '+(signup?'minlength="12"':'')+'></label>'+(signup?'<p class="muted">Use at least 12 characters. New accounts may need to confirm their email.</p>':'')+alternate,async fields=>{
+  const result=await authRequest(signup?'signup':'login',{email:fields.get('email').trim(),password:fields.get('password')});
+  if(!result.signedIn){flash('Check your email for a confirmation link, then sign in.');return;}
+  await load();
+  if(!user)throw Error('Your session could not be started.');
+  flash('Signed in.');
+ },signup?'Create account':'Sign in');
+}
 async function act(action,key){
  switch(action){
   case 'nav':case 'nav5':page=action==='nav5'?5:Number(key);search='';render();break;
   case 'auth':
    if(user){await authRequest('logout');user=null;demo=true;data=sample;version=0;wheelCategory='';render();flash('Signed out.');}
+   else if(signInMethod==='password')passwordForm();
    else signIn();
    break;
+  case 'signup':passwordForm(true);break;
+  case 'password-login':passwordForm();break;
   case 'close':dialog.close();break;
   case 'add':transaction();break;
   case 'add-income':transaction(null,'income');break;
@@ -328,4 +352,4 @@ document.addEventListener('change',e=>{if(e.target.id==='period'){period=e.targe
 document.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;const rows=recent(page===3?scope().filter(r=>r.type==='business'):data.entries).filter(r=>[r.name,r.category,titleFor(r)].some(v=>v.toLowerCase().includes(search.toLowerCase())));$('ledger-table').innerHTML=table(rows,true);}});
 render();
 load().catch(error=>flash(error.message));
-request('/api/auth/status').then(response=>response.ok?response.json():null).then(status=>{if(status?.enabled){emailSignIn=true;render();}}).catch(()=>{});
+request('/api/auth/status').then(response=>response.ok?response.json():null).then(status=>{if(status?.enabled){emailSignIn=true;signInMethod=status.method||'code';render();}}).catch(()=>{});

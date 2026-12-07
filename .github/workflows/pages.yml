@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       enable_email_sign_in:
-        description: Enable email sign-in after Supabase email delivery is configured
+        description: Enable email and password accounts
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
