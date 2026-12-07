@@ -2,6 +2,11 @@ name: Publish Daybook
 
 on:
   workflow_dispatch:
+    inputs:
+      enable_email_sign_in:
+        description: Enable email sign-in after Supabase email delivery is configured
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,8 +26,8 @@ jobs:
           node-version: '22'
       - run: node build-pages.mjs
         env:
-          SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://adfsstsscelyboxukjmf.supabase.co' }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_dNR37VpZUKtem-oEhbaoTQ_LTwyU5Av' }}
+          SUPABASE_URL: ${{ inputs.enable_email_sign_in && (vars.SUPABASE_URL || 'https://adfsstsscelyboxukjmf.supabase.co') || '' }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ inputs.enable_email_sign_in && (vars.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_dNR37VpZUKtem-oEhbaoTQ_LTwyU5Av') || '' }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

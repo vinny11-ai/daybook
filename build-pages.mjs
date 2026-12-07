@@ -5,9 +5,6 @@ const key=process.env.SUPABASE_PUBLISHABLE_KEY||'';
 if((url||key)&&(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url)||!/^sb_publishable_[\w-]+$/.test(key))){
  throw Error('Set a Supabase project URL and a publishable key. Never use a service-role or secret key.');
 }
-if(process.env.GITHUB_ACTIONS==='true'&&(!url||!key)){
- throw Error('Configure SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in the repository before publishing.');
-}
 const output='pages-build';
 await mkdir(output,{recursive:true});
 const csp="default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src "+(url||"'none'")+"; base-uri 'none'; form-action 'none'";
